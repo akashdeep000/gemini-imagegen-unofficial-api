@@ -43,6 +43,7 @@
 		"format": "oxfmt --write .",
 		"format:check": "oxfmt --check .",
 		"prepublishOnly": "npm run build",
+		"prepare": "npm run build",
 		"test": "echo no unit tests"
 	},
 	"dependencies": {
