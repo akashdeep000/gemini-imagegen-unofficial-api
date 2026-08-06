@@ -27,6 +27,25 @@ npm run build   # tsup + d.ts via tsc
 npm run typecheck
 ```
 
+## Install as a dependency (no npm publish)
+
+The package isn't published to npm — install it straight from this repo:
+
+```bash
+pnpm add git+https://github.com/akashdeep000/gemini-imagegen-unofficial-api.git
+# npm: npm i git+https://github.com/akashdeep000/gemini-imagegen-unofficial-api.git
+# pin a version: ...git#semver:^0.1.0   or   ...git#<commit-sha>
+```
+
+`dist/` is gitignored, so the repo ships a `prepare` script that builds it on
+install. With pnpm ≥ 11 the build script must be allowed explicitly in the
+consumer's `pnpm-workspace.yaml`:
+
+```yaml
+allowBuilds:
+  gemini-imagegen@https://codeload.github.com/akashdeep000/gemini-imagegen-unofficial-api/tar.gz/<sha>: true
+```
+
 ## CLI
 
 ```bash
