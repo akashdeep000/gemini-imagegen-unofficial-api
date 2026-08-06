@@ -1,0 +1,64 @@
+{
+	"name": "gemini-imagegen",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Unofficial Gemini image generation client (web flow, no API key). Personal use.",
+	"keywords": [
+		"cli",
+		"cookies",
+		"gemini",
+		"generation",
+		"image",
+		"imagen",
+		"unofficial"
+	],
+	"license": "MIT",
+	"author": "Akashdeep Das <akashdeepdas970@gmail.com>",
+	"bin": {
+		"gemini-imagegen": "./dist/cli.js"
+	},
+	"files": [
+		"dist",
+		"README.md"
+	],
+	"type": "module",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./cli": {
+			"types": "./dist/cli.d.ts",
+			"import": "./dist/cli.js"
+		}
+	},
+	"scripts": {
+		"build": "tsup && tsc -p tsconfig.build.json",
+		"typecheck": "tsc --noEmit",
+		"lint": "oxlint --type-aware --tsconfig tsconfig.json --config .oxlintrc.json .",
+		"lint:fix": "oxlint --type-aware --tsconfig tsconfig.json --config .oxlintrc.json --fix . && oxfmt --write .",
+		"format": "oxfmt --write .",
+		"format:check": "oxfmt --check .",
+		"prepublishOnly": "npm run build",
+		"test": "echo no unit tests"
+	},
+	"dependencies": {
+		"@steipete/sweet-cookie": "^0.4.1",
+		"impers": "0.1.0"
+	},
+	"devDependencies": {
+		"@types/node": "26.1.2",
+		"oxfmt": "^0.62.0",
+		"oxlint": "^1.77.0",
+		"oxlint-tsgolint": "^7.0.2001",
+		"tsup": "8.5.1",
+		"typescript": "7.0.2"
+	},
+	"engines": {
+		"node": ">=22.5"
+	},
+	"packageManager": "pnpm@11.18.0"
+}

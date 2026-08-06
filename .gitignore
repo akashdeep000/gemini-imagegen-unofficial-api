@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+captures/
+scripts/cookies.txt
+scripts/__pycache__/
+*.tgz
+*.log
+.DS_Store
