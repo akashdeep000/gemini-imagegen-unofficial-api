@@ -1,6 +1,6 @@
 {
 	"name": "gemini-imagegen",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"private": true,
 	"description": "Unofficial Gemini image generation client (web flow, no API key). Personal use.",
 	"keywords": [
@@ -44,14 +44,17 @@
 		"format:check": "oxfmt --check .",
 		"prepublishOnly": "npm run build",
 		"prepare": "npm run build",
-		"test": "echo no unit tests"
+		"test": "npm run build && node --test test/*.test.mjs"
 	},
 	"dependencies": {
+		"@pilio/gemini-watermark-remover": "^1.0.46",
 		"@steipete/sweet-cookie": "^0.4.1",
-		"impers": "0.1.0"
+		"impers": "0.1.0",
+		"pngjs": "^7.0.0"
 	},
 	"devDependencies": {
 		"@types/node": "26.1.2",
+		"@types/pngjs": "^6.0.5",
 		"oxfmt": "^0.62.0",
 		"oxlint": "^1.77.0",
 		"oxlint-tsgolint": "^7.0.2001",

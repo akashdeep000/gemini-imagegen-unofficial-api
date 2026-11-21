@@ -2,25 +2,28 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 /**
- * Optional resume state: { chatId, clientToken } as a plain JSON file.
- * Lets a crashed pipeline continue the same chat (and delete it) on restart.
+ * Optional resume state: { chatId, rid, rcid, clientToken } as a plain JSON
+ * file. Lets a crashed pipeline continue the same chat (and delete it) on
+ * restart.
  */
 
 export interface ResumeState {
 	chatId: string;
 	rid: string;
-	rcId: string;
+	rcid: string;
 	clientToken: string;
 }
 
 export function loadState(path: string): ResumeState | null {
 	try {
-		const raw = JSON.parse(readFileSync(resolve(path), "utf8")) as Partial<ResumeState>;
+		const raw = JSON.parse(readFileSync(resolve(path), "utf8")) as Partial<ResumeState> & {
+			rcId?: string;
+		};
 		if (raw.chatId) {
 			return {
 				chatId: raw.chatId,
 				rid: raw.rid ?? "",
-				rcId: raw.rcId ?? "",
+				rcid: raw.rcid ?? raw.rcId ?? "",
 				clientToken: raw.clientToken ?? "",
 			};
 		}

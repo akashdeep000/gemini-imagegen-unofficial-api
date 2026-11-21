@@ -43,8 +43,6 @@ export interface BrowserSourceConfig {
 	verbose?: boolean;
 }
 
-const AUTH_NAMES = ["__Secure-3PSID", "__Secure-3PSIDTS", "__Secure-1PSID", "__Secure-1PSIDTS"];
-
 const HELIUM_DIR = join(homedir(), ".config", "net.imput.helium");
 const HELIUM_DB = join(HELIUM_DIR, "Default", "Cookies");
 
@@ -98,7 +96,6 @@ export async function syncCookiesFromBrowser(
 		console.log(`   [browser] ${parts.join(", ")}`);
 	}
 
-	setKeyringPassword();
 	let cookies: Record<string, string> = {};
 	let warnings: string[] = [];
 	for (const c of candidates) {
@@ -107,10 +104,21 @@ export async function syncCookiesFromBrowser(
 			if (verbose) console.warn(`   [browser] ${c.name}: cookie database not found`);
 			continue;
 		}
-		const res = await queryBrowser(c.browser, c.dbPath);
+		let res = await queryBrowser(c.browser, c.dbPath);
+		if (res.cookies.length === 0) {
+			for (const password of keyringPasswords()) {
+				res = await queryBrowser(c.browser, c.dbPath, password);
+				if (res.cookies.length > 0) break;
+			}
+		}
 		cookies = {};
 		for (const item of res.cookies) if (item.value) cookies[item.name] = item.value;
 		warnings = res.warnings;
+		if (res.cookies.length === 0)
+			warnings.push(`${c.name}: cookie database returned no readable cookies`);
+		if (res.cookies.length > 0 && Object.keys(cookies).length === 0) {
+			warnings.push(`${c.name}: cookies found but none decryptable`);
+		}
 		if (verbose && warnings.length) for (const w of warnings) console.warn(`   [browser] ${w}`);
 		if (Object.keys(pickAuthPair(cookies)).length > 0) {
 			if (verbose && c.name !== candidates[0]!.name) {
@@ -129,31 +137,57 @@ export async function syncCookiesFromBrowser(
 async function queryBrowser(
 	browser: BrowserName,
 	dbPath?: string,
+	password?: string,
 ): Promise<{ cookies: Awaited<ReturnType<typeof getCookies>>["cookies"]; warnings: string[] }> {
-	return getCookies({
-		url: "https://gemini.google.com/",
-		names: AUTH_NAMES,
-		browsers: [browser],
-		chromeProfile: dbPath,
-		timeoutMs: 15_000,
-	});
+	const previous = process.env.SWEET_COOKIE_CHROME_SAFE_STORAGE_PASSWORD;
+	if (password !== undefined) process.env.SWEET_COOKIE_CHROME_SAFE_STORAGE_PASSWORD = password;
+	else delete process.env.SWEET_COOKIE_CHROME_SAFE_STORAGE_PASSWORD;
+	try {
+		return await getCookies({
+			url: "https://gemini.google.com/",
+			browsers: [browser],
+			chromeProfile: dbPath,
+			timeoutMs: 15_000,
+		});
+	} finally {
+		if (previous === undefined) delete process.env.SWEET_COOKIE_CHROME_SAFE_STORAGE_PASSWORD;
+		else process.env.SWEET_COOKIE_CHROME_SAFE_STORAGE_PASSWORD = previous;
+	}
 }
 
 /* ------------------------------- keyring (v11) ------------------------------ */
 
 const CHROMIUM_KEYRING_LABEL = "Chromium Safe Storage";
-let keyringLoaded = false;
+const CHROME_KEYRING_LABEL = "Chrome Safe Storage";
+let keyringSecrets: string[] | null = null;
 
-function setKeyringPassword() {
-	if (keyringLoaded) return;
-	keyringLoaded = true;
+/**
+ * Every candidate Safe Storage password from the keyring, fork keys first.
+ *
+ * These are *fallbacks*, tried only when a database returns nothing: forcing
+ * one globally also overrides the password sweet-cookie reads for real Chrome,
+ * whose cookies are encrypted with "Chrome Safe Storage", and every Chrome
+ * cookie then silently fails to decrypt. Chromium forks (Helium and friends)
+ * add their own entries, so more than one candidate can exist.
+ */
+function keyringPasswords(): string[] {
+	if (keyringSecrets !== null) return keyringSecrets;
+	const found: Array<{ secret: string; rank: number; created: string }> = [];
 	const r = spawnSync(
 		"secret-tool",
 		["search", "--all", "xdg:schema", "chrome_libsecret_os_crypt_password_v2"],
 		{ encoding: "utf8", timeout: 15_000 },
 	);
-	if (r.status !== 0 || !r.stdout) return;
-	const block = r.stdout.split(/\[\/\d+\]/).find((b) => b.includes(CHROMIUM_KEYRING_LABEL));
-	const secret = block?.match(/secret = (.+)/)?.[1];
-	if (secret) process.env.SWEET_COOKIE_CHROME_SAFE_STORAGE_PASSWORD = secret.trim();
+	if (r.status === 0 && r.stdout) {
+		for (const block of r.stdout.split(/(?=\[\/\d+\])/)) {
+			const label = block.match(/label = (.*)/)?.[1]?.trim() ?? "";
+			const secret = block.match(/secret = (.*)/)?.[1]?.trim() ?? "";
+			if (secret === "") continue;
+			const rank = label === CHROMIUM_KEYRING_LABEL ? 0 : label === CHROME_KEYRING_LABEL ? 1 : 2;
+			found.push({ secret, rank, created: block.match(/created = (.*)/)?.[1]?.trim() ?? "" });
+		}
+	}
+	found.sort((a, b) => a.rank - b.rank || (a.created < b.created ? 1 : -1));
+	keyringSecrets = found.map((entry) => entry.secret);
+	return keyringSecrets;
 }

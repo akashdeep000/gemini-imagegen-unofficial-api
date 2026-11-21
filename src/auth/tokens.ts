@@ -2,16 +2,20 @@ import { SessionExpiredError } from "../errors.js";
 import { makeHttpClient, type HttpClient, UA } from "../transport.js";
 
 /**
- * SNlM0e / FdrFJe / cfb2h token lifecycle.
+ * Page-bound session values.
  *
- * These rotate per page load and are scraped from the /app HTML each
- * session. They are page-bound CSRF/session tokens, never persisted.
+ * `SNlM0e` is the CSRF/access token required by StreamGenerate, `FdrFJe` is
+ * the `f.sid` query parameter, and `cfb2h` is the frontend build label (`bl`).
+ * All three rotate per page load and are scraped from /app on every session.
+ * `TuX5cc` carries the account language and `qKIAYe` the upload push id.
  */
 
 export interface Tokens {
 	snlm0e: string;
 	fdrfje: string;
 	cfb2h: string;
+	language: string | null;
+	pushId: string | null;
 }
 
 const APP_URL = "https://gemini.google.com/app";
@@ -19,14 +23,16 @@ const KEYS: ReadonlyArray<readonly [string, keyof Tokens]> = [
 	["SNlM0e", "snlm0e"],
 	["FdrFJe", "fdrfje"],
 	["cfb2h", "cfb2h"],
+	["TuX5cc", "language"],
+	["qKIAYe", "pushId"],
 ];
 
 /** Extract `"KEY":"value"` pairs (as embedded by the app page). */
 export function scrapeTokens(html: string): Partial<Tokens> {
 	const out: Partial<Tokens> = {};
 	for (const [key, attr] of KEYS) {
-		const m = html.match(new RegExp(`${key}"\\s*:\\s*"([^"]+)"`));
-		if (m?.[1]) out[attr] = m[1];
+		const match = html.match(new RegExp(`${key}"\\s*:\\s*"([^"]+)"`));
+		if (match?.[1]) out[attr] = match[1];
 	}
 	return out;
 }
@@ -57,13 +63,19 @@ export class TokenManager {
 		const now = Date.now();
 		if (now - this.lastAttempt < 1500) {
 			// avoid hammering the page when several paths call recover() at once
-			await new Promise((r) => setTimeout(r, now - this.lastAttempt));
+			await sleep(1500 - (now - this.lastAttempt));
 		}
 		for (let attempt = 0; attempt < 4; attempt++) {
 			const html = await this.fetchPage();
 			const out = scrapeTokens(html);
 			if (out.snlm0e && out.fdrfje && out.cfb2h) {
-				this.tokens = { snlm0e: out.snlm0e, fdrfje: out.fdrfje, cfb2h: out.cfb2h };
+				this.tokens = {
+					snlm0e: out.snlm0e,
+					fdrfje: out.fdrfje,
+					cfb2h: out.cfb2h,
+					language: out.language ?? null,
+					pushId: out.pushId ?? null,
+				};
 				this.lastAttempt = Date.now();
 				return this.tokens;
 			}
@@ -79,6 +91,10 @@ export class TokenManager {
 	/** Current tokens without scraping (null until first ensure/scrape). */
 	peek(): Tokens | null {
 		return this.tokens;
+	}
+
+	setLanguage(lang: string): void {
+		this.lang = lang;
 	}
 
 	invalidate(): void {
@@ -103,5 +119,5 @@ export class TokenManager {
 }
 
 function sleep(ms: number): Promise<void> {
-	return new Promise((r) => setTimeout(r, ms));
+	return new Promise((resolve) => setTimeout(resolve, ms));
 }

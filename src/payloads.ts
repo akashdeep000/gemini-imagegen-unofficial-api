@@ -1,91 +1,138 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
-import template from "./freq_template.json" with { type: "json" };
 
 /**
- * Payload builders: byte-parity ports of scripts/gemini_gen.py. All random
- * fields (nonce, uuid) are injectable for deterministic tests.
+ * Request payload builders, ported from the web app's JSPB arrays.
+ *
+ * The old implementation replayed a captured 97-field template; Google has
+ * since moved several flags and the captured template now produces stale
+ * requests. The builders below construct the current 81-field StreamGenerate
+ * array from scratch, mirroring the web app field by field.
  */
 
-const NONCE_SUFFIX = "NAAYSetiCMnpC";
+/** Streaming flag: 1 = stream the response. */
+const STREAMING_FLAG_INDEX = 7;
+/** Extended thinking: 2 = thinking, 1 = standard. */
+const THINKING_FLAG_INDEX = 80;
+/** Internal model number, mirrored from the model header. */
+const MODEL_NUMBER_INDEX = 79;
+/** Per-request UUID. */
+const UUID_INDEX = 59;
 
-/** Random per-request "!xxxxxxxNAAYSetiCMnpC<base64url(1800B)>" token. */
-export function randomNonce(): string {
-	return makeNonce(randomBytes);
+export interface ConvoRef {
+	/** `c_...` chat id */
+	cid: string;
+	/** `r_...` reply id */
+	rid: string;
+	/** `rc_...` reply candidate id */
+	rcid: string;
+	/** Context token from the previous turn, when the response carried one. */
+	clientToken?: string;
 }
 
-/** Build the StreamGenerate f.req inner payload (97-field template). */
-export function streamGenerateFreq(opts: {
+export interface AttachmentRef {
+	/** `/contrib_service/...` storage path returned by the upload. */
+	storage: string;
+	filename: string;
+}
+
+export interface StreamGenerateOptions {
 	prompt: string;
 	lang: string;
-	convo?: { cid: string; rid: string; rcId: string; clientToken?: string } | null;
-	attachments?: Array<{ storage: string; fname: string; mime: string }>;
-	nonce?: string;
+	convo?: ConvoRef | null;
+	attachments?: AttachmentRef[];
+	/** Internal model number from the discovered model list. */
+	modelNumber?: number;
+	/** 2 for extended thinking, 1 otherwise. */
+	thinking?: number;
+	/** Injectable for deterministic tests. */
 	uuid?: string;
-}): string {
-	const inner: unknown[] = JSON.parse(JSON.stringify(template));
-	const nonce = opts.nonce ?? randomNonce();
-	const uuid = opts.uuid ?? randomUUID().toUpperCase();
-	const set0 = (i: number, v: unknown) => {
-		inner[i] = v;
-	};
-	if (opts.attachments?.length) {
-		set0(0, [
-			opts.prompt,
-			0,
-			null,
-			opts.attachments.map((a) => [
-				[a.storage, 1, null, a.mime],
-				a.fname,
-				null,
-				null,
-				null,
-				null,
-				null,
-				null,
-				[0],
-			]),
-			null,
-			null,
-			0,
-		]);
-	} else {
-		set0(0, [opts.prompt, 0, null, null, null, null, 0]);
-	}
-	set0(1, [opts.lang]);
-	if (opts.convo) {
-		set0(2, [
-			"c_" + opts.convo.cid,
-			"r_" + opts.convo.rid,
-			"rc_" + opts.convo.rcId,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			opts.convo.clientToken ?? "",
-		]);
-	} else {
-		set0(2, Array(10).fill(null));
-	}
-	set0(3, nonce);
-	set0(59, uuid);
+}
+
+const DEFAULT_METADATA: unknown[] = ["", "", "", null, null, null, null, null, null, ""];
+
+/** Build the StreamGenerate f.req payload. */
+export function streamGenerateFreq(opts: StreamGenerateOptions): string {
+	const inner: unknown[] = Array.from({ length: 81 }, () => null);
+	inner[0] = [
+		opts.prompt,
+		0,
+		null,
+		opts.attachments?.length ? opts.attachments.map((a) => [[a.storage], a.filename]) : null,
+		null,
+		null,
+		0,
+	];
+	inner[1] = [opts.lang];
+	inner[2] = opts.convo ? metadataFor(opts.convo) : DEFAULT_METADATA;
+	inner[6] = [1];
+	inner[STREAMING_FLAG_INDEX] = 1;
+	inner[10] = 1;
+	inner[11] = 0;
+	inner[17] = [[0]];
+	inner[18] = 0;
+	inner[27] = 1;
+	inner[30] = [4];
+	inner[41] = [1];
+	inner[53] = 0;
+	inner[UUID_INDEX] = opts.uuid ?? randomUUID().toUpperCase();
+	inner[61] = [];
+	inner[68] = 1;
+	inner[MODEL_NUMBER_INDEX] = opts.modelNumber ?? 1;
+	inner[THINKING_FLAG_INDEX] = opts.thinking ?? 1;
 	return JSON.stringify([null, JSON.stringify(inner)]);
 }
 
+function metadataFor(convo: ConvoRef): unknown[] {
+	const metadata = [...DEFAULT_METADATA];
+	metadata[0] = convo.cid;
+	metadata[1] = convo.rid;
+	metadata[2] = convo.rcid;
+	metadata[9] = convo.clientToken ?? "";
+	return metadata;
+}
+
 /**
- * c8o8Fe batchexecute inner payload: resolves the full-res URL for a
- * generated image from the StreamGenerate signature + content key.
+ * Current c8o8Fe payload: resolve the full-size URL for a generated image from
+ * its `image_generation_content` id plus the chat/reply ids.
  */
 export function c8o8FePayload(opts: {
+	imageId: string;
+	cid: string;
+	rid: string;
+	rcid: string;
+}): string {
+	return JSON.stringify([
+		[
+			[null, null, null, [null, null, null, null, null, ""]],
+			[opts.imageId, 0],
+			null,
+			[19, ""],
+			null,
+			null,
+			null,
+			null,
+			null,
+			"",
+		],
+		[opts.rid, opts.rcid, opts.cid, null, ""],
+		1,
+		0,
+		1,
+	]);
+}
+
+/**
+ * Legacy c8o8Fe payload for the older signature + content-key response shape.
+ * Kept as a fallback for accounts still served that format.
+ */
+export function legacyC8o8FePayload(opts: {
 	signature: string;
 	contentKey: string;
 	cid: string;
 	rid: string;
-	rcId: string;
-	nonce?: string;
+	rcid: string;
 }): string {
-	const nonce3 = opts.nonce ?? randomAlnum(6).repeat(3);
+	const nonce = randomAlnum(6).repeat(3);
 	return JSON.stringify([
 		[
 			[null, null, null, [null, null, null, null, null, opts.signature]],
@@ -117,22 +164,22 @@ export function c8o8FePayload(opts: {
 			null,
 			null,
 			null,
-			nonce3,
+			nonce,
 		],
-		["r_" + opts.rid, "rc_" + opts.rcId, "c_" + opts.cid, null, nonce3],
+		[opts.rid, opts.rcid, opts.cid, null, nonce],
 		1,
 		0,
 		1,
 	]);
 }
 
-/** Delete-chat RPC payloads (GzXR5e then qWymEb). */
+/** Delete-chat RPC payloads (GzXR5e then qWymEb), ids already prefixed. */
 export function deleteGzXR5ePayload(cid: string): string {
-	return JSON.stringify(["c_" + cid]);
+	return JSON.stringify([cid]);
 }
 
 export function deleteQWymEbPayload(cid: string): string {
-	return JSON.stringify(["c_" + cid, [1, null, 0, 1]]);
+	return JSON.stringify([cid, [1, null, 0, 1]]);
 }
 
 /** batchexecute f.req wrapper: [[[rpcid, payloadJson, null, "generic"]]]. */
@@ -151,10 +198,6 @@ export function randomAlnum(n: number): string {
 	return out;
 }
 
-export function makeNonce(rng: (n: number) => Uint8Array): string {
-	return "!" + randomAlnum(7) + NONCE_SUFFIX + Buffer.from(rng(1800)).toString("base64url");
-}
-
-export function makeNonce3(rng: (n: number) => Uint8Array): string {
-	return Buffer.from(rng(6)).toString("base64url").slice(0, 6).repeat(3);
+export function randomHex(n: number): string {
+	return randomBytes(n).toString("hex");
 }

@@ -24,9 +24,11 @@ export const DEFAULT_COOKIES_FILE = join(
 	"cookies.json",
 );
 
+// Gemini is a first-party Google property: it authenticates on the 1P pair.
+// The 3P pair is only a fallback (and is sent alongside, never instead).
 const PREFERRED_PAIRS: ReadonlyArray<readonly [string, string]> = [
-	["__Secure-3PSID", "__Secure-3PSIDTS"],
 	["__Secure-1PSID", "__Secure-1PSIDTS"],
+	["__Secure-3PSID", "__Secure-3PSIDTS"],
 ];
 
 /** Load a cookies.json file; returns {} if missing. */
